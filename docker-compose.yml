@@ -1,0 +1,48 @@
+services:
+  # Local Ethereum node with the full UniFlow protocol pre-deployed.
+  chain:
+    build: ./contracts
+    ports:
+      - "8545:8545"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --post-data='{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_chainId\",\"params\":[]}' --header='Content-Type: application/json' http://127.0.0.1:8545 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  deployer:
+    build: ./contracts
+    depends_on:
+      chain:
+        condition: service_healthy
+    command: ["npx", "hardhat", "run", "scripts/deploy.js", "--network", "docker"]
+    environment:
+      - HARDHAT_NETWORK_URL=http://chain:8545
+    volumes:
+      - deployments:/deployments
+
+  backend:
+    build: ./backend
+    depends_on:
+      - deployer
+    ports:
+      - "4000:4000"
+    environment:
+      - RPC_URL=http://chain:8545
+      - DEPLOYMENT_PATH=/deployments/docker.json
+      - CORS_ORIGIN=http://localhost:5173
+      - PORT=4000
+    volumes:
+      - deployments:/deployments
+      - backend-data:/app/data
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  deployments:
+  backend-data:
